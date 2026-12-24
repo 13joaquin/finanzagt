@@ -1,184 +1,248 @@
 // Archivo: lib/screens/auth/auth_screen.dart
+import 'package:finanzagt/features/auth/presentation/screens/verify_profile_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/layout/main_layout.dart';
+import '../providers/user_provider.dart';
 import 'setup_profile_screen.dart';
+import 'forgot_password_screen.dart';
 
+class AuthScreen extends ConsumerStatefulWidget {
+  const AuthScreen({super.key, this.initialIsLogin = true});
 
-class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key});
+  final bool initialIsLogin;
 
   @override
-  State<AuthScreen> createState() => _AuthScreenState();
+  ConsumerState<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final TextEditingController _emailController = TextEditingController();
-  final TextEditingController _passwordController = TextEditingController();
-  bool _isLogin = true;
-  bool _isLoading = false;
+class _AuthScreenState extends ConsumerState<AuthScreen> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+
+  late bool _isLogin;
+  bool _loading = false;
+
   @override
-  void dispose(){
-    _emailController.dispose();
-    _passwordController.dispose();
+  void initState() {
+    super.initState();
+    _isLogin = widget.initialIsLogin;
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    _confirmation.dispose();
     super.dispose();
   }
 
-  Future<void> _submitAuth() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+  Future<void> _submit() async {
+    final email = _email.text.trim();
+    final password = _password.text;
 
-    if (email.isEmpty || password.isEmpty) {
-      _showMessage("Por favor, completa todos los campos");
+    if (!email.contains('@') || password.length < 6) {
+      _message(
+        'Ingresa un correo válido y una contraseña de al menos 6 caracteres.',
+      );
       return;
     }
 
-    setState(() => _isLoading = true);
+    if (!_isLogin && password != _confirmation.text) {
+      _message('Las contraseñas no coinciden.');
+      return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+    });
 
     try {
+      final repo = ref.read(authRepositoryProvider);
+
       if (_isLogin) {
-        // --- FLUJO LOGIN (USUARIO EXISTENTE) ---
-        UserCredential userCredential = await _auth.signInWithEmailAndPassword(email: email, password: password);
-        User? user = userCredential.user;
+        await repo.signInWithEmail(email: email, password: password);
 
-        if (mounted && user != null) {
-          // SPLASH BOOT: Verificamos el estado del perfil en Firestore de forma directa
-          final userDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get();
+        await _finishAuthentication();
+      } else if (repo.currentUser?.isAnonymous == true) {
+        await repo.linkAnonymousWithEmail(email: email, password: password);
 
-          Widget nextScreen;
-          if (userDoc.exists && (userDoc.data()?['profile_completed'] == true)) {
-            nextScreen = const MainLayoutScreen();
-          } else {
-            nextScreen = const SetupProfileScreen();
-          }
-
-          if (mounted) {
-            Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(builder: (context) => nextScreen),
-                  (route) => false,
-            );
-          }
-        }
+        _open(const VerifyEmailScreen());
       } else {
-        // --- FLUJO REGISTRO (CONVERSIÓN DE ANÓNIMO) ---
-        User? currentUser = _auth.currentUser;
-        AuthCredential credential = EmailAuthProvider.credential(email: email, password: password);
+        await repo.registerWithEmail(email: email, password: password);
 
-        if (currentUser != null && currentUser.isAnonymous) {
-          // VINCULACIÓN: Pega los datos del invitado a la nueva cuenta de correo
-          await currentUser.linkWithCredential(credential);
-        } else {
-          // Caso de respaldo si no hubiera usuario anónimo
-          await _auth.createUserWithEmailAndPassword(email: email, password: password);
-        }
-
-        if (mounted) {
-          // Navegamos al Layout Principal
-          Navigator.pushAndRemoveUntil(
-            context,
-            MaterialPageRoute(builder: (context) => const MainLayoutScreen()),
-                (route) => false,
-          );
-        }
+        _open(const VerifyEmailScreen());
       }
-    } on FirebaseAuthException catch (e) {
-      String errorMessage = "Ocurrió un error";
-      if (e.code == 'email-already-in-use') {
-        errorMessage = "Este correo ya tiene una cuenta. Intenta iniciar sesión.";
-      } else if (e.code == 'wrong-password' || e.code == 'user-not-found') {
-        errorMessage = "Correo o contraseña incorrectos.";
+    } catch (error) {
+      if (mounted) {
+        _message(error.toString());
       }
-      _showMessage(errorMessage);
-    } catch (e) {
-      _showMessage("Error inesperado: $e");
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
     }
   }
 
-  void _showMessage(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  Future<void> _google() async {
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+    });
+
+    try {
+      final repo = ref.read(authRepositoryProvider);
+
+      if (repo.currentUser?.isAnonymous == true) {
+        await repo.linkAnonymousWithGoogle();
+      } else {
+        await repo.signInWithGoogle();
+      }
+
+      await _finishAuthentication();
+    } catch (error) {
+      if (mounted) {
+        _message(error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _finishAuthentication() async {
+    final repo = ref.read(authRepositoryProvider);
+
+    if (repo.currentUser?.isAnonymous != true &&
+        !(await repo.reloadAndCheckEmailVerification())) {
+      _open(const VerifyEmailScreen());
+      return;
+    }
+
+    final profile = await ref
+        .read(userProvider.notifier)
+        .refreshCurrentUserProfile();
+
+    if (!mounted) {
+      return;
+    }
+
+    _open(
+      profile?.profileCompleted == true
+          ? const MainLayoutScreen()
+          : const SetupProfileScreen(),
+      replace: true,
+    );
+  }
+
+  void _open(Widget page, {bool replace = false}) {
+    if (!mounted) {
+      return;
+    }
+
+    final route = MaterialPageRoute(builder: (_) => page);
+
+    if (replace) {
+      Navigator.pushAndRemoveUntil(context, route, (_) => false);
+    } else {
+      Navigator.push(context, route);
+    }
+  }
+
+  void _message(String text) {
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: Text(_isLogin ? "Iniciar Sesión" : "Crear Cuenta"),
-        elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-      ),
+      appBar: AppBar(title: Text(_isLogin ? 'Iniciar sesión' : 'Crear cuenta')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(25.0),
+        padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            const SizedBox(height: 20),
-            Text(
-              _isLogin ? "¡Bienvenido de vuelta!" : "Protege tus datos",
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              _isLogin
-                  ? "Ingresa tus credenciales para continuar"
-                  : "Al crear una cuenta, tus gastos y cubetas se guardarán para siempre.",
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey[600]),
-            ),
-            const SizedBox(height: 40),
             TextField(
-              controller: _emailController,
-              decoration: InputDecoration(
-                labelText: "Correo electrónico",
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
-                prefixIcon: const Icon(Icons.email_outlined),
-              ),
+              controller: _email,
               keyboardType: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 20),
-            TextField(
-              controller: _passwordController,
-              decoration: InputDecoration(
-                labelText: "Contraseña",
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
-                prefixIcon: const Icon(Icons.lock_outline),
+              decoration: const InputDecoration(
+                labelText: 'Correo electrónico',
+                border: OutlineInputBorder(),
               ),
-              obscureText: true,
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Contraseña',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (!_isLogin) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _confirmation,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Confirmar contraseña',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
-              height: 55,
               child: ElevatedButton(
-                onPressed: _isLoading ? null : _submitAuth,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4A47F6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                ),
-                child: _isLoading
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : Text(
-                  _isLogin ? "Entrar" : "Registrarme y Guardar",
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
+                onPressed: _loading ? null : _submit,
+                child: _loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(),
+                      )
+                    : Text(_isLogin ? 'Entrar' : 'Registrarme'),
               ),
             ),
-            TextButton(
-              onPressed: () => setState(() => _isLogin = !_isLogin),
-              child: Text(
-                _isLogin ? "¿No tienes cuenta? Regístrate" : "¿Ya tienes cuenta? Inicia sesión",
-                style: const TextStyle(color: Color(0xFF4A47F6), fontWeight: FontWeight.bold),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _google,
+              icon: const Icon(Icons.login),
+              label: const Text('Continuar con Google'),
+            ),
+            if (_isLogin)
+              TextButton(
+                onPressed: () {
+                  _open(const ForgotPasswordScreen());
+                },
+                child: const Text('¿Olvidaste tu contraseña?'),
               ),
-            )
+            TextButton(
+              onPressed: _loading
+                  ? null
+                  : () {
+                      setState(() {
+                        _isLogin = !_isLogin;
+                      });
+                    },
+              child: Text(_isLogin ? 'Crear una cuenta' : 'Ya tengo cuenta'),
+            ),
           ],
         ),
       ),

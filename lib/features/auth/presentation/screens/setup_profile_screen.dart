@@ -1,17 +1,14 @@
 // Archivo: lib/screens/auth/setup_profile_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '';
 import '../../../../app/layout/main_layout.dart';
 import '../providers/user_provider.dart';
-
 
 class SetupProfileScreen extends ConsumerStatefulWidget {
   const SetupProfileScreen({super.key});
 
   @override
-  ConsumerState<SetupProfileScreen> createState() =>
-      _SetupProfileScreenState();
+  ConsumerState<SetupProfileScreen> createState() => _SetupProfileScreenState();
 }
 
 class _SetupProfileScreenState extends ConsumerState<SetupProfileScreen> {
@@ -75,11 +72,13 @@ class _SetupProfileScreenState extends ConsumerState<SetupProfileScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await ref.read(userProvider.notifier).completeUserProfile(
-        name: name,
-        age: age,
-        currency: _selectedCurrency,
-      );
+      await ref
+          .read(userProvider.notifier)
+          .completeUserProfile(
+            name: name,
+            age: age,
+            currency: _selectedCurrency,
+          );
 
       // 3. CAMBIO CRÍTICO: Navegación Absoluta y Segura (Sincronizada con Splash Boot)
       if (mounted) {
@@ -88,7 +87,7 @@ class _SetupProfileScreenState extends ConsumerState<SetupProfileScreen> {
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (context) => const MainLayoutScreen()),
-              (route) => false, // Rompe todo el historial de navegación de atrás
+          (route) => false, // Rompe todo el historial de navegación de atrás
         );
       }
     } catch (e) {
@@ -103,9 +102,9 @@ class _SetupProfileScreenState extends ConsumerState<SetupProfileScreen> {
   }
 
   void _showSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -169,8 +168,7 @@ class _SetupProfileScreenState extends ConsumerState<SetupProfileScreen> {
                       ),
                     );
                   }).toList(),
-                  onChanged: (val) =>
-                      setState(() => _selectedCurrency = val!),
+                  onChanged: (val) => setState(() => _selectedCurrency = val!),
                 ),
               ),
             ),
@@ -209,13 +207,13 @@ class _SetupProfileScreenState extends ConsumerState<SetupProfileScreen> {
                 child: _isLoading
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text(
-                  "Comenzar mi viaje",
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                        "Comenzar mi viaje",
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
             ),
           ],
