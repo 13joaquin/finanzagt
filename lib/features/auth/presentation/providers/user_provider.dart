@@ -8,13 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository.dart';
 
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  return AuthRepository();
+});
 
 final userProvider = NotifierProvider<UserProvider, UserModel?>(
   UserProvider.new,
 );
 
 class UserProvider extends Notifier<UserModel?> {
-  final AuthRepository _authRepo = AuthRepository();
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   StreamSubscription<User?>? _authSubscription;
@@ -24,6 +26,10 @@ class UserProvider extends Notifier<UserModel?> {
   bool get isAnonymous => state?.isAnonymous ?? true;
   bool get isPro => state?.isPro ?? false;
 
+  bool get isEmailVerified => _authRepo.currentUser?.emailVerified ?? false;
+
+  AuthRepository get _authRepo => ref.read(authRepositoryProvider);
+
   @override
   UserModel? build() {
     ref.onDispose(() {
@@ -31,22 +37,26 @@ class UserProvider extends Notifier<UserModel?> {
     });
 
     _listenToAuthChanges();
+
     return null;
   }
 
   void _listenToAuthChanges() {
-    _authSubscription = _authRepo.authStateChanges.listen(
-          (User? firebaseUser) async {
-        if (firebaseUser == null) {
-          state = null;
-          debugPrint(
-            'Estado: Sin sesión. Esperando decisión del usuario en WelcomeScreen.',
-          );
-        } else {
-          await _loadOrCreateUserProfile(firebaseUser);
-        }
-      },
-    );
+    _authSubscription?.cancel();
+
+    _authSubscription = _authRepo.authStateChanges.listen((
+      User? firebaseUser,
+    ) async {
+      if (firebaseUser == null) {
+        state = null;
+
+        debugPrint(
+          'Estado: Sin sesión. Esperando decisión del usuario en WelcomeScreen.',
+        );
+      } else {
+        await _loadOrCreateUserProfile(firebaseUser);
+      }
+    });
   }
 
   Future<void> fetchUser(String uid) async {
@@ -55,10 +65,29 @@ class UserProvider extends Notifier<UserModel?> {
 
       if (userDoc.exists) {
         state = UserModel.fromFirestore(userDoc);
+      } else {
+        state = null;
       }
     } catch (e) {
+      state = null;
+
       debugPrint('Error al hacer fetchUser: $e');
+
+      rethrow;
     }
+  }
+
+  Future<UserModel?> refreshCurrentUserProfile() async {
+    final firebaseUser = _authRepo.currentUser;
+
+    if (firebaseUser == null) {
+      state = null;
+      return null;
+    }
+
+    await _loadOrCreateUserProfile(firebaseUser);
+
+    return state;
   }
 
   Future<void> _loadOrCreateUserProfile(User firebaseUser) async {
@@ -101,6 +130,8 @@ class UserProvider extends Notifier<UserModel?> {
         }
       }
     } catch (e) {
+      state = null;
+
       debugPrint('Error al cargar perfil de usuario: $e');
     }
   }
@@ -189,4 +220,3 @@ class UserProvider extends Notifier<UserModel?> {
     await _authRepo.signOut();
   }
 }
-

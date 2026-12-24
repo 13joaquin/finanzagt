@@ -1,116 +1,114 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/layout/main_layout.dart';
+import '../providers/user_provider.dart';
 import 'auth_screen.dart';
 
-
-
-class WelcomeScreen extends StatelessWidget {
+class WelcomeScreen extends ConsumerStatefulWidget {
   const WelcomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const Color primaryColor = Color(0xFF4A47F6);
+  ConsumerState<WelcomeScreen> createState() => _WelcomeScreenState();
+}
 
+class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
+  bool loading = false;
+
+  Future<void> _guest() async {
+    if (!mounted) return;
+
+    setState(() => loading = true);
+
+    try {
+      await ref.read(authRepositoryProvider).signInAnonymously();
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const MainLayoutScreen()),
+        (_) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 30),
+          padding: const EdgeInsets.all(30),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Spacer(),
-              const Icon(Icons.account_balance_wallet_rounded, size: 80, color: primaryColor),
+              const Icon(
+                Icons.account_balance_wallet_rounded,
+                size: 80,
+                color: Color(0xFF4A47F6),
+              ),
               const SizedBox(height: 20),
-              const Text("FinanzaGT", style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
-              const Text("Tu dinero, bajo control.", style: TextStyle(color: Colors.grey)),
-              const Spacer(),
-
-              // BOTÓN 1: REGISTRARSE (Flujo Pro)
-              _buildButton(
-                text: "Crear una cuenta",
-                color: primaryColor,
-                textColor: Colors.white,
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const AuthScreen()),
+              const Text(
+                'FinanzaGT',
+                style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 40),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: loading
+                      ? null
+                      : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const AuthScreen(initialIsLogin: false),
+                            ),
+                          );
+                        },
+                  child: const Text('Crear una cuenta'),
                 ),
               ),
-
-              const SizedBox(height: 15),
-
-              // BOTÓN 2: INICIAR SESIÓN (Para usuarios existentes)
-              _buildButton(
-                text: "Ya tengo cuenta",
-                color: Colors.white,
-                textColor: primaryColor,
-                isBorder: true,
-                onPressed: () {
-                  // Conectado directamente a tu pantalla de Login
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => const AuthScreen()),
-                  );
-                },
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: loading
+                      ? null
+                      : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const AuthScreen(),
+                            ),
+                          );
+                        },
+                  child: const Text('Ya tengo cuenta'),
+                ),
               ),
-
-              const SizedBox(height: 20),
-
-              // OPCIÓN 3: INVITADO (Anonimato)
               TextButton(
-                onPressed: () async {
-                  try {
-                    // 1. Iniciamos sesión en Firebase
-                    await FirebaseAuth.instance.signInAnonymously();
-
-                    // 2. NAVEGACIÓN MANUAL (Reemplaza al AuthWrapper)
-                    if (context.mounted) {
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (context) => const MainLayoutScreen()),
-                            (route) => false, // Esto destruye el historial para que no puedan regresar
-                      );
-                    }
-                  } catch (e) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text("Error al entrar: $e")));
-                  }
-                },
-                child: const Text(
-                  "Continuar como invitado",
-                  style: TextStyle(color: Colors.grey, decoration: TextDecoration.underline),
-                ),
+                onPressed: loading ? null : _guest,
+                child: loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Continuar como invitado'),
               ),
-              const SizedBox(height: 30),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildButton({
-    required String text,
-    required Color color,
-    required Color textColor,
-    required VoidCallback onPressed,
-    bool isBorder = false
-  }) {
-    return SizedBox(
-      width: double.infinity,
-      height: 55,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-            side: isBorder ? const BorderSide(color: Color(0xFF4A47F6)) : BorderSide.none,
-          ),
-        ),
-        onPressed: onPressed,
-        child: Text(text, style: TextStyle(color: textColor, fontSize: 16, fontWeight: FontWeight.bold)),
       ),
     );
   }
